@@ -4,6 +4,19 @@ All notable changes to GP Tally M5StickC are documented here.
 
 ---
 
+## [4.8] — 2026-12-01
+
+### Changed
+- **First setup with a single restart** — saving the TallyArbiter server on the setup AP no longer restarts the device while it has no network; it restarts once, as soon as the network is up. The setup AP stays open after the WiFi save while the TallyArbiter server is still unset, so WiFi and server can be set in either order on one visit.
+- **Faster reconnect when TallyArbiter comes back** — the retry interval grows to at most 10 s (was 30 s).
+- **Erase all settings with the Action button** — hold it 5 s on the Settings screen (a red countdown; release to cancel): WiFi, TallyArbiter server, device and brightness are erased and the device restarts. Before, the G33 reset erased only WiFi. On the Settings screen a long press of the Action button no longer runs the LED check (it does on the Tally screen).
+- **Lowest display brightness stays readable** — the lowest level made the screen dark; the display now starts two backlight steps higher (the former third level). The external LEDs are unchanged.
+
+### Removed
+- **Grove pin G33** — no longer read (short press opened the setup AP, hold erased WiFi). The setup AP opens with an M5 long press on the Settings screen.
+
+---
+
 ## [4.7] — 2026-11-20
 
 ### Fixed

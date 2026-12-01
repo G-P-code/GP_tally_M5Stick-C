@@ -15,8 +15,7 @@ namespace {
 using Gfx = lgfx::LovyanGFX;
 
 enum class Screen  : uint8_t { Tally, Settings };
-enum class Overlay : uint8_t { None, Flash, Reassign, LedCheck, Reset };
-enum class Trigger : uint8_t { Idle, Debounce, Holding };
+enum class Overlay : uint8_t { None, Flash, Reassign, LedCheck, Erase };
 
 M5Canvas canvas(&M5.Display);
 bool     canvasOk = false;
@@ -34,9 +33,6 @@ uint32_t stepAt    = 0;
 
 bool     osd       = false;    // brightness bar
 uint32_t osdUntil  = 0;
-
-Trigger  trig      = Trigger::Idle;
-uint32_t trigAt    = 0;
 
 int      rotation  = 1;
 uint32_t imuAt     = 0;
@@ -184,7 +180,7 @@ void renderOsd(Gfx &g) {
   g.fillRect(barX, barY, constrain(filled, 1, barW), barH, TFT_DARKGREY);
 }
 
-// Plain text lines on a coloured screen (LED check, reset prompt).
+// Plain text lines on a coloured screen (LED check, erase prompt).
 void renderLines(Gfx &g, uint16_t bg, uint16_t fg, std::initializer_list<String> lines) {
   g.fillScreen(bg);
   g.setFont(textFont(g));
@@ -215,7 +211,7 @@ void render() {
     case Overlay::Flash:    g.fillScreen(step % 2 == 0 ? TFT_WHITE : TFT_BLACK); break;
     case Overlay::Reassign: g.fillScreen(step % 2 == 0 ? TFT_RED : TFT_BLACK);   break;
     case Overlay::LedCheck: renderLedCheck(g);                                   break;
-    case Overlay::Reset:    renderLines(g, TFT_BLACK, TFT_WHITE, { "Reset button pushed...", "Hold 3 s: erase WiFi" }); break;
+    case Overlay::Erase:    renderLines(g, TFT_RED, TFT_WHITE, { "ERASE ALL SETTINGS?", "Keep holding: " + String(step) + " s", "Release to cancel" }); break;
     case Overlay::None:
       if (screen == Screen::Tally) renderTally(g);
       else                         renderSettings(g);
@@ -272,40 +268,37 @@ void handleButtons(uint32_t now) {
 
   if (action.wasClicked()) brightnessClick(now);
   if (action.wasHold()) {
-    LOGI("LED check");
-    startOverlay(Overlay::LedCheck);
-    leds::test(ledCheckOut(0));
+    if (screen == Screen::Settings) {
+      LOGI("Action held on Settings: erase prompt");
+      startOverlay(Overlay::Erase);
+    } else {
+      LOGI("LED check");
+      startOverlay(Overlay::LedCheck);
+      leds::test(ledCheckOut(0));
+    }
   }
 }
 
-// G33 on the grove port: short press = setup AP, hold = erase WiFi.
-void handleTrigger(uint32_t now) {
-  const bool low = digitalRead(PIN_TRIGGER) == LOW;
-  switch (trig) {
-    case Trigger::Idle:
-      if (low) { trig = Trigger::Debounce; trigAt = now; }
-      break;
-    case Trigger::Debounce:
-      if (now - trigAt < TRIGGER_DEBOUNCE_MS) break;
-      if (!low) { trig = Trigger::Idle; break; }
-      trig = Trigger::Holding;
-      trigAt = now;
-      LOGI("Reset button pressed");
-      startOverlay(Overlay::Reset);
-      break;
-    case Trigger::Holding:
-      if (low && now - trigAt >= TRIGGER_HOLD_MS) {
-        renderFinal("Erasing WiFi...");
-        net::eraseWifi();
-        ESP.restart();
-      } else if (!low) {
-        trig    = Trigger::Idle;
-        overlay = Overlay::None;
-        dirty   = true;
-        net::openSetupAp();
-      }
-      break;
+// Action held on the Settings screen: count down, then erase WiFi and all
+// settings and restart. Releasing it cancels.
+void handleErase(uint32_t now) {
+  if (overlay != Overlay::Erase) return;
+  auto &action = M5.BtnB;
+  if (!action.isPressed()) {
+    LOGI("Erase cancelled");
+    overlay = Overlay::None;
+    dirty   = true;
+    return;
   }
+  const uint32_t held = now - action.lastChange();
+  if (held >= ERASE_HOLD_MS) {
+    renderFinal("Erasing settings...");
+    settings::eraseAll();
+    net::eraseWifi();
+    ESP.restart();
+  }
+  const int left = (ERASE_HOLD_MS - held + 999) / 1000;
+  if (left != step) { step = left; dirty = true; }
 }
 
 // Upside down: rotate the screen.
@@ -348,7 +341,6 @@ void advanceOverlay(uint32_t now) {
 namespace ui {
 
 void begin() {
-  pinMode(PIN_TRIGGER, INPUT_PULLUP);
   M5.BtnA.setHoldThresh(BUTTON_HOLD_MS);
   M5.BtnB.setHoldThresh(BUTTON_HOLD_MS);
   M5.Display.setRotation(rotation);
@@ -363,7 +355,7 @@ void loop() {
   const uint32_t now = millis();
 
   handleButtons(now);
-  handleTrigger(now);
+  handleErase(now);
   handleRotation(now);
 
   if (ta::takeFlash())    startOverlay(Overlay::Flash);

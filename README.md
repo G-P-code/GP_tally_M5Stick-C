@@ -100,9 +100,8 @@ Saving **Setup** in the portal always restarts the device to apply the new Tally
 | **M5 button** — double click | Toggle external LEDs on / off |
 | **M5 button** — long press (~1 s) | On the Settings screen: open the setup access point (Wi-Fi settings are kept; closes after 2 min). Any screen: close it if open |
 | **Action button** — single click | Show brightness bar (first click), then cycle brightness |
-| **Action button** — long press | Run LED sequential check (Program → Preview → Aux → All) |
-| **Grove pin G33** — short press | Open the setup access point (closes after 2 min; tally keeps running) |
-| **Grove pin G33** — hold 3 s | Erase all settings and restart |
+| **Action button** — long press | Tally screen: run LED sequential check (Program → Preview → Aux → All) |
+| **Action button** — hold 5 s on the Settings screen | Erase all settings (Wi-Fi, Tally Arbiter server, device) and restart; release earlier to cancel |
 
 ---
 

@@ -5,12 +5,11 @@
 
 #include <stdint.h>
 
-#define FW_VERSION "4.7"
+#define FW_VERSION "4.8"
 
 // ----------------------------------------------------------------------------
 // Pins (same on StickC and StickC-Plus)
 // ----------------------------------------------------------------------------
-constexpr int PIN_TRIGGER        = 33;  // grove: short press = setup AP, hold = erase WiFi
 constexpr int PIN_LED_PREVIEW    = 26;
 constexpr int PIN_LED_AUX        = 25;
 constexpr int PIN_LED_PROGRAM    = 0;
@@ -30,7 +29,8 @@ constexpr int BRIGHTNESS_MIN     = 11;
 constexpr int BRIGHTNESS_MAX     = 100;
 constexpr int BRIGHTNESS_DEFAULT = 51;
 constexpr int BRIGHTNESS_STEP    = 10;
-constexpr int LCD_LEVEL_MIN      = 20;   // display level (0-255) at BRIGHTNESS_MIN
+constexpr int LCD_LEVEL_MIN      = 73;   // display level (0-255) at BRIGHTNESS_MIN. The StickC backlight
+                                         //   has 10 steps; the lowest two (2.4 / 2.5 V) are too dark
 
 // ----------------------------------------------------------------------------
 // Tally screen colours (RGB565)
@@ -46,8 +46,7 @@ constexpr uint16_t COLOR_IDLE_ID       = 0x52AA;   // a little darker than the n
 // Timing (ms)
 // ----------------------------------------------------------------------------
 constexpr uint32_t BUTTON_HOLD_MS      = 600;    // long press
-constexpr uint32_t TRIGGER_DEBOUNCE_MS = 50;
-constexpr uint32_t TRIGGER_HOLD_MS     = 3000;   // G33 held: erase WiFi
+constexpr uint32_t ERASE_HOLD_MS       = 5000;   // Action held on the Settings screen: erase all settings
 constexpr uint32_t OSD_MS              = 1500;   // brightness bar
 constexpr uint32_t FLASH_STEP_MS       = 500;    // "flash" from TallyArbiter: white / black
 constexpr int      FLASH_STEPS         = 6;
@@ -64,7 +63,7 @@ constexpr uint32_t BATTERY_READ_MS     = 5000;
 #define TA_DEFAULT_HOST "0.0.0.0"
 #define TA_DEFAULT_PORT "4455"
 constexpr uint32_t TA_RETRY_MIN_MS     = 1000;   // reconnect interval, doubles while TA is away
-constexpr uint32_t TA_RETRY_MAX_MS     = 30000;
+constexpr uint32_t TA_RETRY_MAX_MS     = 10000;  // longest wait after TA comes back
 constexpr uint32_t TA_PING_INTERVAL_MS = 25000;  // Socket.IO v4 defaults, replaced by the
 constexpr uint32_t TA_PING_TIMEOUT_MS  = 20000;  //   server's values from the open packet
 constexpr uint32_t TA_REJOIN_MAX_MS    = 10000;  // reassign reconnect counts as connected this long
@@ -80,7 +79,7 @@ constexpr uint32_t TA_PING_MARGIN_MS   = 5000;   // slack before a silent link c
 #define WEB_PASSWORD "tally"
 constexpr uint32_t WIFI_AP_AFTER_MS          = 20000;  // no network this long: open the setup AP
 constexpr uint32_t WIFI_STA_RESTART_MS       = 10000;  // restart a station the setup AP switched off
-constexpr uint32_t SETUP_AP_MANUAL_TIMEOUT_S = 120;    // setup AP opened by hand (M5 / G33) closes after this
+constexpr uint32_t SETUP_AP_MANUAL_TIMEOUT_S = 120;    // setup AP opened by hand (M5 button) closes after this
 constexpr int      WIFI_POWER_SAVE_RSSI      = -50;    // dBm: low TX power above this
 constexpr int      WIFI_POWER_HYSTERESIS     = 10;     // dB: back to full power below RSSI - this
 constexpr uint32_t RESTART_AFTER_SAVE_MS     = 2000;   // portal "Setup" save -> restart

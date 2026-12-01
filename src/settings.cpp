@@ -41,6 +41,14 @@ void load() {
 
 const Settings &get() { return s; }
 
+void eraseAll() {
+  Preferences p;
+  p.begin(PREF_NAMESPACE, false);
+  p.clear();
+  p.end();
+  LOGI("Settings erased");
+}
+
 void saveTaServer(const String &host, const String &port) {
   host.toCharArray(s.taHost, sizeof(s.taHost));
   port.toCharArray(s.taPort, sizeof(s.taPort));
