@@ -3,10 +3,11 @@
 //
 //  * Boot never blocks. The core's auto-reconnect keeps trying the saved
 //    network; the setup AP opens after WIFI_AP_AFTER_MS without one and closes
-//    by itself when the network answers. Opening the AP without a network
-//    switches the station off (WiFiManager), so it is started again here.
+//    by itself when the network answers — not while the TallyArbiter server
+//    is still unset, so both can be set on one visit. Opening the AP without
+//    a network switches the station off (WiFiManager), so it is started again here.
 //  * The setup AP can also be opened by hand (M5 long press on the Settings
-//    screen, or G33); that one closes after SETUP_AP_MANUAL_TIMEOUT_S.
+//    screen); that one closes after SETUP_AP_MANUAL_TIMEOUT_S.
 //  * Station is up when it is associated AND has an IP (WiFi.STA).
 //  * A phone on the setup AP pauses station retries (the portal scan fails
 //    while the station is connecting).
@@ -15,7 +16,8 @@
 //    (startConfigPortal) uses the same port 80 — never together. Portal
 //    states are read from the library.
 //  * /paramsave: a reload or GET is ignored, a blank field keeps its value.
-//    A real save restarts the device.
+//    A real save restarts the device — at once when on the network, else as
+//    soon as the network is up (so a first setup needs a single restart).
 //  * Login: a request that comes over the network (not via the setup AP)
 //    needs WEB_USER / WEB_PASSWORD. Checked by AuthGate, the first handler,
 //    before the request reaches WiFiManager — also before a firmware upload
@@ -50,6 +52,8 @@ bool     otaStarted   = false;
 uint32_t staDownSince = 0;
 uint32_t staRestartAt = 0;
 uint32_t restartAt    = 0;       // pending restart after a portal save (0 = none)
+bool     taSaved      = false;   // TA server saved, restart once on the network
+bool     wifiSaved    = false;   // portal WiFi save connected (set inside wm.process)
 uint32_t changeCount  = 0;
 
 volatile uint8_t  discReason = 0;   // written from the WiFi event task
@@ -124,13 +128,17 @@ void onParamsSaved() {
   }
   settings::saveTaServer(newHost, newPort);
   refreshForm();
-  LOGI("TallyArbiter server saved: %s:%s, restarting", newHost.c_str(), newPort.c_str());
-  // Not right away: WiFiManager may still be saving WiFi credentials, and the
-  // browser should get its "saved" page.
-  restartAt = millis() + RESTART_AFTER_SAVE_MS;
+  taSaved = true;   // loop() restarts once the network is up
+  LOGI("TallyArbiter server saved: %s:%s, %s", newHost.c_str(), newPort.c_str(),
+       staUp ? "restarting" : "restart when the network is up");
 }
 
-void onWifiSaved() { noCreds = false; }
+bool taServerSet() { return strcmp(settings::get().taHost, TA_DEFAULT_HOST) != 0; }
+
+void onWifiSaved() {
+  noCreds   = false;
+  wifiSaved = true;
+}
 
 void handleErase() {
   const bool ok = net::eraseWifi();
@@ -227,6 +235,7 @@ void begin(const String &hostname) {
   wm.setAPStaticIPConfig(apAddress, apAddress, IPAddress(255, 255, 255, 0));
   wm.setConnectTimeout(15);
   wm.setConfigPortalBlocking(false);
+  wm.setDisableConfigPortal(false);                    // loop() decides when the AP closes
   wm.setWebServerCallback([]() {                       // before WM's own handlers
     wm.server->addHandler(new AuthGate());
     wm.server->on("/erase", handleErase);
@@ -250,6 +259,9 @@ void loop() {
   logDisconnects();
 
   if (restartAt && (int32_t)(now - restartAt) >= 0) ESP.restart();
+  // Not right away: WiFiManager may still be saving WiFi credentials, and the
+  // browser should get its "saved" page.
+  if (taSaved && staUp && !restartAt) restartAt = now + RESTART_AFTER_SAVE_MS;
 
   // Setup AP — the library may close it by itself (save, Exit, timeout)
   const bool apNow = wm.getConfigPortalActive();
@@ -272,13 +284,25 @@ void loop() {
       noCreds = apSuppressed = false;
       LOGI("Network connected: %s %s", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
       if (!otaStarted) { ArduinoOTA.begin(); otaStarted = true; }
-      if (apUp_ && !apManual) {
+      if (apUp_ && !apManual && taServerSet()) {
         wm.stopConfigPortal();
         LOGI("Network is back, closing setup AP");
+      } else if (apUp_ && !taServerSet()) {
+        LOGI("Network is up, setup AP stays open: TallyArbiter server not set");
       }
     } else {
       staDownSince = now;
       LOGI("Network connection lost");
+    }
+  }
+
+  // WiFi saved in the portal and connected: done with the AP, unless the
+  // TallyArbiter server is still to be set on it
+  if (wifiSaved) {
+    wifiSaved = false;
+    if (apUp_ && staUp && taServerSet()) {
+      wm.stopConfigPortal();
+      LOGI("WiFi saved, closing setup AP");
     }
   }
 
