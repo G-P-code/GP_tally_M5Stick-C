@@ -4,6 +4,22 @@ All notable changes to GP Tally M5StickC are documented here.
 
 ---
 
+## [4.9] — unreleased
+
+### Fixed
+- **WiFi dropped and firmware upload over WiFi failed** — the CPU clock was switched at run time (80 / 160 MHz as TallyArbiter came and went), and on a StickC every switch dropped the WiFi link (BEACON_TIMEOUT): TallyArbiter disconnected now and then, and a firmware upload stopped part way, so the device stayed on the old firmware (4.8 uploaded about 600 KB of 1.5 MB and the StickC stayed on 4.7). The clock is now set once at boot (160 MHz). For an upload WiFi modem sleep is off and the web server waits up to 20 s for data (was 5 s).
+- **Setup AP name cut off** — a Settings screen line too wide for the screen now drops to a smaller font on the StickC-Plus too (before, only on the StickC).
+
+### Changed
+- **Settings screen goes back by itself** — opened with the M5 button, it returns to the Tally screen after 30 s without a button press (not while the setup AP is open). Before, it stayed until closed by hand.
+- **Setup AP open while on the network** — the Settings screen shows both addresses (setup AP and network IP); the "Connected" line gives way to the second address.
+
+### Added
+- **Firmware update screen** — during an upload (portal Update page or espota): "FIRMWARE UPDATE / Do not power off!", a large percent and a progress bar, then "Done. Restarting..." or, in red, "UPDATE FAILED" with the reason and the version still running (8 s). The external LEDs are off during the upload (the tally can't follow while it runs, about 2–3 minutes).
+- **Serial log** — the reset reason at boot; on a WiFi drop the last RSSI and TX power.
+
+---
+
 ## [4.8] — 2026-12-01
 
 ### Changed
