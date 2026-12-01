@@ -4,7 +4,7 @@ All notable changes to GP Tally M5StickC are documented here.
 
 ---
 
-## [4.9] — unreleased
+## [4.9] — 2026-12-01
 
 ### Fixed
 - **WiFi dropped and firmware upload over WiFi failed** — the CPU clock was switched at run time (80 / 160 MHz as TallyArbiter came and went), and on a StickC every switch dropped the WiFi link (BEACON_TIMEOUT): TallyArbiter disconnected now and then, and a firmware upload stopped part way, so the device stayed on the old firmware (4.8 uploaded about 600 KB of 1.5 MB and the StickC stayed on 4.7). The clock is now set once at boot (160 MHz). For an upload WiFi modem sleep is off and the web server waits up to 20 s for data (was 5 s).
