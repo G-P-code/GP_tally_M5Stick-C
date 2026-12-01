@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define FW_VERSION "4.8"
+#define FW_VERSION "4.9"
 
 // ----------------------------------------------------------------------------
 // Pins (same on StickC and StickC-Plus)
@@ -48,6 +48,7 @@ constexpr uint16_t COLOR_IDLE_ID       = 0x52AA;   // a little darker than the n
 constexpr uint32_t BUTTON_HOLD_MS      = 600;    // long press
 constexpr uint32_t ERASE_HOLD_MS       = 5000;   // Action held on the Settings screen: erase all settings
 constexpr uint32_t OSD_MS              = 1500;   // brightness bar
+constexpr uint32_t SETTINGS_TIMEOUT_MS = 30000;  // Settings opened by hand: back to Tally after no button this long
 constexpr uint32_t FLASH_STEP_MS       = 500;    // "flash" from TallyArbiter: white / black
 constexpr int      FLASH_STEPS         = 6;
 constexpr uint32_t REASSIGN_STEP_MS    = 200;    // reassigned: red / black
@@ -56,6 +57,7 @@ constexpr uint32_t LED_CHECK_STEP_MS   = 1000;
 constexpr int      LED_CHECK_STEPS     = 4;
 constexpr uint32_t IMU_READ_MS         = 100;
 constexpr uint32_t BATTERY_READ_MS     = 5000;
+constexpr uint32_t CPU_MHZ             = 160;    // set once at boot, never while WiFi runs
 
 // ----------------------------------------------------------------------------
 // TallyArbiter
@@ -83,6 +85,8 @@ constexpr uint32_t SETUP_AP_MANUAL_TIMEOUT_S = 120;    // setup AP opened by han
 constexpr int      WIFI_POWER_SAVE_RSSI      = -50;    // dBm: low TX power above this
 constexpr int      WIFI_POWER_HYSTERESIS     = 10;     // dB: back to full power below RSSI - this
 constexpr uint32_t RESTART_AFTER_SAVE_MS     = 2000;   // portal "Setup" save -> restart
+constexpr uint32_t OTA_READ_TIMEOUT_MS       = 20000;  // firmware upload: wait this long for data (WebServer: 5 s)
+constexpr uint32_t OTA_FAIL_SHOW_MS          = 8000;   // failed firmware update message
 
 // ----------------------------------------------------------------------------
 // NVS keys (namespace kept from earlier versions so saved settings survive)

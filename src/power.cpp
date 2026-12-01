@@ -8,7 +8,6 @@ namespace {
 power::Battery batt;
 uint32_t       changeCount = 0;
 uint32_t       readAt      = 0;
-bool           fast        = true;   // forces the first setCpuFrequencyMhz()
 
 // USB present: VBUS where the PMIC reports it (AXP192), else the charge flag.
 // "Charging" vs "charged" by level: the AXP192 charge current reads 0 well
@@ -30,17 +29,16 @@ void read() {
 
 namespace power {
 
+// The CPU clock is set once, before WiFi starts: changing it while WiFi is
+// connected dropped the link on a StickC (BEACON_TIMEOUT), also at the start
+// of a firmware upload, so it is never changed at run time.
 void begin() {
   btStop();
-  loop(false);
+  setCpuFrequencyMhz(CPU_MHZ);
   read();
 }
 
-void loop(bool busy) {
-  if (busy != fast) {
-    setCpuFrequencyMhz(busy ? 160 : 80);
-    fast = busy;
-  }
+void loop() {
   const uint32_t now = millis();
   if (now - readAt >= BATTERY_READ_MS) {
     readAt = now;

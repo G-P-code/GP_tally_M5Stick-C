@@ -19,15 +19,20 @@
 //    A real save restarts the device — at once when on the network, else as
 //    soon as the network is up (so a first setup needs a single restart).
 //  * Login: a request that comes over the network (not via the setup AP)
-//    needs WEB_USER / WEB_PASSWORD. Checked by AuthGate, the first handler,
+//    needs WEB_USER / WEB_PASSWORD. Checked by Gate, the first handler,
 //    before the request reaches WiFiManager — also before a firmware upload
 //    is written.
+//  * Firmware upload (portal /update -> POST /u, or espota): Gate and the
+//    ArduinoOTA callbacks report progress to the UI hook. For the transfer
+//    WiFi modem sleep is off and the read timeout longer (WebServer gives up
+//    after 5 s without data).
 //  * /erase replaced: core 3.x refuses to erase before the STA has started.
 // ============================================================================
 
 #include "net.h"
 
 #include <ArduinoOTA.h>
+#include <Update.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include "config.h"
@@ -59,6 +64,9 @@ uint32_t changeCount  = 0;
 volatile uint8_t  discReason = 0;   // written from the WiFi event task
 volatile uint32_t discCount  = 0;
 
+net::Ota otaState;
+void   (*otaHook)() = nullptr;
+
 void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
   if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
     discReason = info.wifi_sta_disconnected.reason;
@@ -66,27 +74,90 @@ void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
   }
 }
 
-// First handler on the portal's server. A request from the setup AP passes
-// by (canHandle false). A request from the network is taken here: without a
-// valid login the upload is dropped and the browser asked to log in; with one,
-// everything goes to the handler that would have served it.
-class AuthGate : public RequestHandler {
+// ---------------------------------------------------------------------------
+// Firmware update
+// ---------------------------------------------------------------------------
+
+void otaNotify() {
+  if (otaHook) otaHook();
+}
+
+void otaBegin(uint32_t total) {
+  otaState       = net::Ota();
+  otaState.phase = net::Ota::Phase::Running;
+  otaState.total = total;
+  WiFi.setSleep(false);
+  LOGI("Firmware update started (%u bytes)", (unsigned)total);
+  otaNotify();
+}
+
+void otaProgress(uint32_t done) {
+  const uint32_t before = otaState.done;
+  otaState.done = done;
+  const uint32_t t = otaState.total;
+  if (t ? (uint64_t)done * 100 / t != (uint64_t)before * 100 / t : done / 32768 != before / 32768) otaNotify();
+}
+
+void otaEnd(bool ok, const String &error) {
+  otaState.phase = ok ? net::Ota::Phase::Done : net::Ota::Phase::Failed;
+  otaState.error = error;
+  if (ok) {
+    LOGI("Firmware update done (%u bytes), restarting", (unsigned)otaState.done);
+  } else {
+    LOGE("Firmware update failed after %u of %u bytes: %s",
+         (unsigned)otaState.done, (unsigned)otaState.total, error.c_str());
+    WiFi.setSleep(true);
+  }
+  otaNotify();
+}
+
+const char *otaErrorName(ota_error_t e) {
+  switch (e) {
+    case OTA_AUTH_ERROR:    return "wrong OTA password";
+    case OTA_BEGIN_ERROR:   return "begin failed";
+    case OTA_CONNECT_ERROR: return "connect failed";
+    case OTA_RECEIVE_ERROR: return "receive failed";
+    case OTA_END_ERROR:     return "end failed";
+    default:                return "unknown error";
+  }
+}
+
+// WiFiManager's firmware upload target (R_updatedone)
+const char *const UPDATE_URI = "/u";
+
+// First handler on the portal's server: every request passes here first and
+// goes on to the handler that would have served it. A request from the
+// network needs a login: without one the upload is dropped and the browser
+// asked to log in. A firmware upload is reported to the UI.
+class Gate : public RequestHandler {
 public:
   bool canHandle(WebServer &s, HTTPMethod m, const String &uri) override {
     target_ = nullptr;
-    if (s.client().localIP() == apAddress) return false;
     for (RequestHandler *h = next(); h; h = h->next())
       if (h->canHandle(s, m, uri)) { target_ = h; break; }
     return true;
   }
   bool canUpload(WebServer &s, const String &uri) override {
-    return target_ && authorized(s) && target_->canUpload(s, uri);
+    return target_ && allowed(s) && target_->canUpload(s, uri);
   }
   void upload(WebServer &s, const String &uri, HTTPUpload &u) override {
+    const bool fw = uri == UPDATE_URI;
+    if (fw && u.status == UPLOAD_FILE_START) {
+      s.client().setTimeout(OTA_READ_TIMEOUT_MS);
+      otaBegin(s.clientContentLength() > 0 ? s.clientContentLength() : 0);
+    }
     target_->upload(s, uri, u);
+    if (!fw) return;
+    switch (u.status) {
+      case UPLOAD_FILE_WRITE:   otaProgress(u.totalSize + u.currentSize); break;
+      case UPLOAD_FILE_END:     otaState.done = u.totalSize;
+                                otaEnd(!Update.hasError(), Update.errorString()); break;
+      case UPLOAD_FILE_ABORTED: otaEnd(false, "upload stopped"); break;
+      default: break;
+    }
   }
   bool handle(WebServer &s, HTTPMethod m, const String &uri) override {
-    if (!authorized(s)) {
+    if (!allowed(s)) {
       s.requestAuthentication(BASIC_AUTH, "GP Tally");
       return true;
     }
@@ -94,7 +165,9 @@ public:
   }
 
 private:
-  static bool authorized(WebServer &s) { return s.authenticate(WEB_USER, WEB_PASSWORD); }
+  static bool allowed(WebServer &s) {
+    return s.client().localIP() == apAddress || s.authenticate(WEB_USER, WEB_PASSWORD);
+  }
   RequestHandler *target_ = nullptr;
 };
 
@@ -172,24 +245,33 @@ void openAp(bool manual) {
 void setupOta() {
   ArduinoOTA.setHostname(host.c_str());
   ArduinoOTA.setPassword(OTA_PASSWORD);
-  ArduinoOTA.onStart([]() { LOGI("OTA update started"); });
-  ArduinoOTA.onEnd([]()   { LOGI("OTA update done"); });
-  ArduinoOTA.onError([](ota_error_t e) { LOGE("OTA error %u", (unsigned)e); });
+  ArduinoOTA.onStart([]() { otaBegin(0); });
+  ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
+    otaState.total = total;
+    otaProgress(done);
+  });
+  ArduinoOTA.onEnd([]() { otaEnd(true, ""); });
+  ArduinoOTA.onError([](ota_error_t e) { otaEnd(false, otaErrorName(e)); });
 }
 
 // Lower TX power on a strong signal, with hysteresis; checked every 10 s.
+int  lastRssi = 0;
+bool txLow    = false;
+
 void tuneTxPower(uint32_t now) {
   static uint32_t checkedAt = 0;
-  static bool     low = false;
   if (now - checkedAt < 10000) return;
   checkedAt = now;
   const int rssi = WiFi.RSSI();
-  if (!low && rssi > WIFI_POWER_SAVE_RSSI) {
+  lastRssi = rssi;
+  if (!txLow && rssi > WIFI_POWER_SAVE_RSSI) {
     WiFi.setTxPower(WIFI_POWER_8_5dBm);
-    low = true;
-  } else if (low && rssi < WIFI_POWER_SAVE_RSSI - WIFI_POWER_HYSTERESIS) {
+    txLow = true;
+    LOGI("RSSI %d dBm: TX power 8.5 dBm", rssi);
+  } else if (txLow && rssi < WIFI_POWER_SAVE_RSSI - WIFI_POWER_HYSTERESIS) {
     WiFi.setTxPower(WIFI_POWER_19_5dBm);
-    low = false;
+    txLow = false;
+    LOGI("RSSI %d dBm: TX power 19.5 dBm", rssi);
   }
 }
 
@@ -201,7 +283,9 @@ void logDisconnects() {
     const uint8_t r = discReason;
     if (r != logged) {
       logged = r;
-      LOGI("WiFi dropped / failed: reason %u (%s)", r, WiFi.disconnectReasonName((wifi_err_reason_t)r));
+      LOGI("WiFi dropped / failed at %lu s: reason %u (%s), last RSSI %d dBm, TX %s",
+           (unsigned long)(millis() / 1000), r, WiFi.disconnectReasonName((wifi_err_reason_t)r),
+           lastRssi, txLow ? "8.5 dBm" : "full");
     }
   }
   if (staUp) logged = 0;
@@ -237,7 +321,7 @@ void begin(const String &hostname) {
   wm.setConfigPortalBlocking(false);
   wm.setDisableConfigPortal(false);                    // loop() decides when the AP closes
   wm.setWebServerCallback([]() {                       // before WM's own handlers
-    wm.server->addHandler(new AuthGate());
+    wm.server->addHandler(new Gate());
     wm.server->on("/erase", handleErase);
   });
 
@@ -333,6 +417,9 @@ void loop() {
   webPortal(staUp && !apUp_);
 
   if (apUp_ || wm.getWebPortalActive()) wm.process();
+
+  // A transfer that ended without reaching the end of the file
+  if (otaState.phase == Ota::Phase::Running) otaEnd(false, "upload stopped");
 }
 
 bool     up()      { return staUp; }
@@ -352,6 +439,10 @@ void closeSetupAp() {
   LOGI("Setup AP closed by user");
   wm.stopConfigPortal();
 }
+
+const Ota &ota()           { return otaState; }
+void       onOta(void (*hook)()) { otaHook = hook; }
+void       otaClear()      { otaState = Ota(); }
 
 bool eraseWifi() {
   WiFi.enableSTA(true);

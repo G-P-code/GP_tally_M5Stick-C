@@ -38,6 +38,23 @@ leds::Out ledOut(TallyKind kind) {
 
 bool netWasUp = false;
 
+// Why the last run ended: a brownout or a crash during a firmware upload
+// leaves the old firmware running.
+const char *resetReason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:  return "power on";
+    case ESP_RST_EXT:      return "reset pin";
+    case ESP_RST_SW:       return "restart";
+    case ESP_RST_PANIC:    return "crash";
+    case ESP_RST_INT_WDT:  return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT:      return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_DEEPSLEEP:return "deep sleep";
+    default:               return "other";
+  }
+}
+
 }  // namespace
 
 void setup() {
@@ -49,6 +66,7 @@ void setup() {
 
   board::begin();
   LOGI("GP Tally v" FW_VERSION " on %s, listener %s", board::model(), board::listenerName().c_str());
+  LOGI("Reset reason: %s", resetReason());
 
   settings::load();
   power::begin();
@@ -69,5 +87,5 @@ void loop() {
   ta::loop(netUp);
   leds::show(ledOut(ta::state().kind));
   ui::loop();
-  power::loop(ui::busy() || net::apUp() || !ta::connected());
+  power::loop();
 }

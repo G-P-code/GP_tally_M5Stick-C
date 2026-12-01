@@ -14,7 +14,7 @@ struct Battery {
 };
 
 void begin();
-void loop(bool busy);           // busy: 160 MHz, otherwise 80 MHz
+void loop();
 
 const Battery &battery();
 uint32_t       changes();       // bumps when the battery state changes
