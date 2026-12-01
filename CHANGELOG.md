@@ -4,7 +4,7 @@ All notable changes to GP Tally M5StickC are documented here.
 
 ---
 
-## [Unreleased]
+## [4.8] — 2026-12-01
 
 ### Changed
 - **First setup with a single restart** — saving the TallyArbiter server on the setup AP no longer restarts the device while it has no network; it restarts once, as soon as the network is up. The setup AP stays open after the WiFi save while the TallyArbiter server is still unset, so WiFi and server can be set in either order on one visit.

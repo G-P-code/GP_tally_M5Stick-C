@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define FW_VERSION "4.7"
+#define FW_VERSION "4.8"
 
 // ----------------------------------------------------------------------------
 // Pins (same on StickC and StickC-Plus)
